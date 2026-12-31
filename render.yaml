@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: leo-multi-agent-ai-tutor
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: OPENAI_MODEL_NAME
+        value: gpt-4o-mini

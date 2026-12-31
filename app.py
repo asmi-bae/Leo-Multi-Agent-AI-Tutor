@@ -461,10 +461,13 @@ def create_app() -> gr.Blocks:
 # ── Entry Point ──────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     app = create_app()
+    port = int(os.getenv("PORT", os.getenv("GRADIO_SERVER_PORT", "7860")))
+    server_name = os.getenv("GRADIO_SERVER_NAME", "0.0.0.0" if os.getenv("PORT") else "127.0.0.1")
+    share = os.getenv("GRADIO_SHARE", "false").lower() == "true"
     app.launch(
-        share=False,
-        server_name="127.0.0.1",
-        server_port=int(os.getenv("GRADIO_SERVER_PORT", "7860")),
+        share=share,
+        server_name=server_name,
+        server_port=port,
         css=CSS,
         theme=gr.themes.Soft(
             primary_hue="indigo",

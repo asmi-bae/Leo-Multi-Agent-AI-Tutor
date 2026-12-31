@@ -14,6 +14,9 @@ a live activity log of all agent handoffs.
 
 from __future__ import annotations
 
+import os
+import tempfile
+from pathlib import Path
 import gradio as gr
 
 from leo.crew import LeoTutor
@@ -163,13 +166,20 @@ def format_evaluation_display(evaluation: EvaluationOutput) -> str:
 
 # ── Gradio Event Handlers ───────────────────────────────────────────────────
 
-def start_session(student_name: str, topic: str):
+def start_session(
+    student_name: str,
+    user_role: str,
+    topic: str,
+    difficulty: str,
+    detail_level: str,
+    api_key: str,
+):
     """Phase 1: Coordinator plans → Explainer teaches → Quiz Master generates."""
     global tutor
 
     if not topic.strip():
         return (
-            "⚠️ Please enter a topic.",
+            '<div class="activity-log">⚠️ Please enter a topic.</div>',
             "",
             "",
             gr.update(visible=False),
@@ -177,30 +187,60 @@ def start_session(student_name: str, topic: str):
             gr.update(visible=False),
             gr.update(visible=False),
             gr.update(visible=False),
+            gr.update(value=None, visible=False),
         )
 
-    name = student_name.strip() or "Student"
-    tutor = LeoTutor()
+    name = student_name.strip() or user_role or "Learner"
+    try:
+        tutor = LeoTutor(api_key=api_key.strip() if api_key else None)
 
-    # Phase 1: Plan and Teach
-    lesson = tutor.plan_and_teach(topic.strip(), name)
-    log_html = format_activity_log(tutor.state.agent_logs)
+        # Phase 1: Plan and Teach
+        lesson = tutor.plan_and_teach(
+            topic=topic.strip(),
+            student_name=name,
+            user_role=user_role,
+            difficulty=difficulty,
+            detail_level=detail_level,
+        )
+        mode_badge = "🧪 Demo Mode (no API key)" if tutor.demo_mode else "⚡ Live OpenAI Mode"
+        lesson_with_meta = f"*Profile: **{user_role}** ({name}) | Level: **{difficulty}** | Style: **{detail_level}** | {mode_badge}*\n\n{lesson}"
 
-    # Phase 2: Generate Quiz
-    quiz = tutor.generate_quiz()
-    quiz_display = format_quiz_display(quiz)
-    log_html = format_activity_log(tutor.state.agent_logs)
+        # Phase 2: Generate Quiz
+        quiz = tutor.generate_quiz()
+        quiz_display = format_quiz_display(quiz)
+        log_html = format_activity_log(tutor.state.agent_logs)
 
-    return (
-        log_html,                        # activity_log
-        lesson,                          # lesson_output
-        quiz_display,                    # quiz_display
-        gr.update(visible=True),         # quiz_section
-        gr.update(visible=True),         # answer_section
-        gr.update(visible=False),        # eval_section
-        gr.update(visible=True),         # lesson_section
-        gr.update(visible=False),        # reteach_section
-    )
+        # Save downloadable markdown study notes
+        notes_path = Path(tempfile.gettempdir()) / "leo_study_notes.md"
+        notes_path.write_text(
+            f"# Leo AI Tutor — {topic.strip()}\n\n{lesson_with_meta}\n\n---\n\n{quiz_display}",
+            encoding="utf-8",
+        )
+
+        return (
+            log_html,                        # activity_log
+            lesson_with_meta,                # lesson_output
+            quiz_display,                    # quiz_display
+            gr.update(visible=True),         # quiz_section
+            gr.update(visible=True),         # answer_section
+            gr.update(visible=False),        # eval_section
+            gr.update(visible=True),         # lesson_section
+            gr.update(visible=False),        # reteach_section
+            gr.update(value=str(notes_path), visible=True),  # export_btn
+        )
+    except Exception as exc:
+        err_html = f'<div class="activity-log">❌ <strong>Error:</strong> {exc}</div>'
+        return (
+            err_html,
+            "",
+            "",
+            gr.update(visible=False),
+            gr.update(visible=False),
+            gr.update(visible=False),
+            gr.update(visible=False),
+            gr.update(visible=False),
+            gr.update(value=None, visible=False),
+        )
 
 
 def submit_answers(a1: str, a2: str, a3: str, a4: str):
@@ -224,33 +264,42 @@ def submit_answers(a1: str, a2: str, a3: str, a4: str):
         else:
             answers[i] = ans.strip().upper()[:1] if ans.strip() else "?"
 
-    # Phase 3: Evaluate
-    evaluation = tutor.evaluate_answers(answers)
-    eval_display = format_evaluation_display(evaluation)
-    log_html = format_activity_log(tutor.state.agent_logs)
-
-    # Phase 4: Check for re-teaching
-    reteach_content = ""
-    reteach_visible = False
-    if tutor.should_reteach():
-        reteach_lesson = tutor.reteach()
-        reteach_quiz = tutor.generate_quiz(
-            focus_areas=tutor.state.evaluation.weak_areas
-        )
-        reteach_content = (
-            "## 🔄 Re-Teaching Session\n\n"
-            f"{reteach_lesson}\n\n---\n\n"
-            f"{format_quiz_display(reteach_quiz)}"
-        )
-        reteach_visible = True
+    try:
+        # Phase 3: Evaluate
+        evaluation = tutor.evaluate_answers(answers)
+        eval_display = format_evaluation_display(evaluation)
         log_html = format_activity_log(tutor.state.agent_logs)
 
-    return (
-        log_html,                                    # activity_log
-        eval_display,                                # eval_output
-        gr.update(visible=True),                     # eval_section
-        gr.update(visible=reteach_visible, value=reteach_content),  # reteach_section
-    )
+        # Phase 4: Check for re-teaching
+        reteach_content = ""
+        reteach_visible = False
+        if tutor.should_reteach():
+            reteach_lesson = tutor.reteach()
+            reteach_quiz = tutor.generate_quiz(
+                focus_areas=tutor.state.evaluation.weak_areas
+            )
+            reteach_content = (
+                "## 🔄 Re-Teaching Session\n\n"
+                f"{reteach_lesson}\n\n---\n\n"
+                f"{format_quiz_display(reteach_quiz)}"
+            )
+            reteach_visible = True
+            log_html = format_activity_log(tutor.state.agent_logs)
+
+        return (
+            log_html,                                    # activity_log
+            eval_display,                                # eval_output
+            gr.update(visible=True),                     # eval_section
+            gr.update(visible=reteach_visible, value=reteach_content),  # reteach_section
+        )
+    except Exception as exc:
+        err_html = f'<div class="activity-log">❌ <strong>Evaluation Error:</strong> {exc}</div>'
+        return (
+            err_html,
+            "",
+            gr.update(visible=False),
+            gr.update(visible=False),
+        )
 
 
 # ── Build the UI ─────────────────────────────────────────────────────────────
@@ -259,13 +308,7 @@ def create_app() -> gr.Blocks:
     """Construct and return the Gradio Blocks application."""
 
     with gr.Blocks(
-        css=CSS,
         title="Leo — Multi-Agent AI Tutor",
-        theme=gr.themes.Soft(
-            primary_hue="indigo",
-            secondary_hue="purple",
-            neutral_hue="slate",
-        ),
     ) as app:
 
         # ── Header ──
@@ -283,20 +326,50 @@ def create_app() -> gr.Blocks:
             # ── Left Column: Controls & Activity ──
             with gr.Column(scale=1):
                 gr.Markdown("### 📋 Start a Session")
-                student_name = gr.Textbox(
-                    label="Your Name",
-                    placeholder="Enter your name...",
-                    value="Student",
-                )
+                with gr.Row():
+                    user_role = gr.Dropdown(
+                        label="Role",
+                        choices=["Student", "Teacher", "Self-Learner", "Developer", "Researcher"],
+                        value="Student",
+                    )
+                    student_name = gr.Textbox(
+                        label="Your Name",
+                        placeholder="Enter your name...",
+                        value="Asmi",
+                    )
                 topic_input = gr.Textbox(
                     label="What do you want to learn?",
-                    placeholder="e.g., Photosynthesis, Newton's Laws, Python Decorators...",
+                    placeholder="e.g., English Grammar, Photosynthesis, Python Decorators...",
                     lines=2,
+                )
+                with gr.Row():
+                    q_eng = gr.Button("English", size="sm")
+                    q_py = gr.Button("Python", size="sm")
+                    q_ml = gr.Button("Machine Learning", size="sm")
+                with gr.Row():
+                    difficulty = gr.Dropdown(
+                        label="Difficulty",
+                        choices=["Beginner", "Intermediate", "Advanced"],
+                        value="Intermediate",
+                    )
+                    detail_level = gr.Dropdown(
+                        label="Answer Length",
+                        choices=["Concise", "Balanced", "Detailed"],
+                        value="Balanced",
+                    )
+                api_key_input = gr.Textbox(
+                    label="OpenAI API Key (optional — Demo Mode if empty)",
+                    placeholder="sk-... (leave blank for built-in Demo Mode)",
+                    type="password",
                 )
                 start_btn = gr.Button(
                     "🚀 Start Learning",
                     variant="primary",
                     size="lg",
+                )
+                export_btn = gr.DownloadButton(
+                    "📥 Download Study Notes (.md)",
+                    visible=False,
                 )
 
                 gr.Markdown("### 🔄 Agent Activity")
@@ -351,9 +424,13 @@ def create_app() -> gr.Blocks:
                 )
 
         # ── Wire Events ──
+        q_eng.click(fn=lambda: "English Grammar & Tenses", outputs=topic_input)
+        q_py.click(fn=lambda: "Python Decorators", outputs=topic_input)
+        q_ml.click(fn=lambda: "Machine Learning Basics", outputs=topic_input)
+
         start_btn.click(
             fn=start_session,
-            inputs=[student_name, topic_input],
+            inputs=[student_name, user_role, topic_input, difficulty, detail_level, api_key_input],
             outputs=[
                 activity_log,
                 lesson_output,
@@ -363,6 +440,7 @@ def create_app() -> gr.Blocks:
                 eval_section,
                 lesson_section,
                 reteach_section,
+                export_btn,
             ],
         )
 
@@ -383,4 +461,14 @@ def create_app() -> gr.Blocks:
 # ── Entry Point ──────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     app = create_app()
-    app.launch(share=False, server_name="0.0.0.0", server_port=7860)
+    app.launch(
+        share=False,
+        server_name="127.0.0.1",
+        server_port=int(os.getenv("GRADIO_SERVER_PORT", "7860")),
+        css=CSS,
+        theme=gr.themes.Soft(
+            primary_hue="indigo",
+            secondary_hue="purple",
+            neutral_hue="slate",
+        ),
+    )

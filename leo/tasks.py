@@ -11,17 +11,25 @@ from crewai import Task
 from leo.schemas import EvaluationOutput, QuizOutput
 
 
-def create_coordination_task(agent, topic: str, student_name: str = "Student") -> Task:
+def create_coordination_task(
+    agent,
+    topic: str,
+    student_name: str = "Learner",
+    user_role: str = "Student",
+    difficulty: str = "Intermediate",
+    detail_level: str = "Balanced",
+) -> Task:
     """
-    Task 1: The Coordinator analyses the student's topic request and creates
-    a structured study plan with key sub-topics to cover.
+    Task 1: The Coordinator analyses the learner's topic request and creates
+    a structured study plan tailored to role, difficulty, and detail level.
     """
     return Task(
         description=(
-            f"The student '{student_name}' wants to learn about: **{topic}**\n\n"
+            f"The {user_role} named '{student_name}' wants to learn about: **{topic}**\n"
+            f"Target Difficulty: **{difficulty}** | Preferred Length: **{detail_level}**\n\n"
             "Your job:\n"
             "1. Identify 3-5 key sub-topics that must be covered.\n"
-            "2. Order them from foundational to advanced.\n"
+            f"2. Tailor the plan for a {user_role} at the {difficulty} level.\n"
             "3. Write a brief study plan (bullet points) that the Explainer "
             "will follow.\n"
             "4. If the topic is too vague, note what assumptions you're making.\n\n"
@@ -35,24 +43,37 @@ def create_coordination_task(agent, topic: str, student_name: str = "Student") -
     )
 
 
-def create_explanation_task(agent, topic: str) -> Task:
+def create_explanation_task(
+    agent,
+    topic: str,
+    difficulty: str = "Intermediate",
+    detail_level: str = "Balanced",
+    user_role: str = "Student",
+) -> Task:
     """
     Task 2: The Explainer teaches the concept following the Coordinator's plan.
     The output from Task 1 is automatically passed as context.
     """
+    length_guidance = {
+        "Concise": "Keep explanations short, crisp, and bullet-focused (under ~250 words total).",
+        "Balanced": "Provide clear, medium-length explanations with 1 analogy per sub-topic.",
+        "Detailed": "Provide deep, thorough explanations with multiple examples, edge cases, and takeaways.",
+    }.get(detail_level, "Provide clear, balanced explanations.")
+
     return Task(
         description=(
-            f"Teach the topic **{topic}** following the study plan provided "
-            "by the Coordinator (see context above).\n\n"
+            f"Teach the topic **{topic}** for a **{user_role}** at **{difficulty}** level "
+            "following the study plan provided by the Coordinator (see context above).\n\n"
+            f"Length & Style: {length_guidance}\n\n"
             "For each sub-topic in the plan:\n"
             "1. Give a one-line summary.\n"
             "2. Use a real-world analogy.\n"
-            "3. Provide a clear, detailed explanation.\n"
+            "3. Provide a clear explanation matching the requested depth.\n"
             "4. End with a 'Key Takeaway' summary.\n\n"
             "Make the explanation engaging and accessible. Use markdown formatting."
         ),
         expected_output=(
-            "A comprehensive, well-structured lesson covering all sub-topics "
+            "A well-structured lesson covering all sub-topics "
             "from the study plan, with analogies and key takeaways."
         ),
         agent=agent,

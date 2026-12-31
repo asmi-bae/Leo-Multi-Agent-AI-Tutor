@@ -172,7 +172,6 @@ def start_session(
     topic: str,
     difficulty: str,
     detail_level: str,
-    api_key: str,
 ):
     """Phase 1: Coordinator plans → Explainer teaches → Quiz Master generates."""
     global tutor
@@ -192,7 +191,7 @@ def start_session(
 
     name = student_name.strip() or user_role or "Learner"
     try:
-        tutor = LeoTutor(api_key=api_key.strip() if api_key else None)
+        tutor = LeoTutor()
 
         # Phase 1: Plan and Teach
         lesson = tutor.plan_and_teach(
@@ -353,11 +352,6 @@ def create_app() -> gr.Blocks:
                         choices=["Concise", "Balanced", "Detailed"],
                         value="Balanced",
                     )
-                api_key_input = gr.Textbox(
-                    label="OpenAI API Key (optional — Demo Mode if empty)",
-                    placeholder="sk-... (leave blank for built-in Demo Mode)",
-                    type="password",
-                )
                 start_btn = gr.Button(
                     "🚀 Start Learning",
                     variant="primary",
@@ -422,7 +416,7 @@ def create_app() -> gr.Blocks:
         # ── Wire Events ──
         start_btn.click(
             fn=start_session,
-            inputs=[student_name, user_role, topic_input, difficulty, detail_level, api_key_input],
+            inputs=[student_name, user_role, topic_input, difficulty, detail_level],
             outputs=[
                 activity_log,
                 lesson_output,

@@ -339,13 +339,9 @@ def create_app() -> gr.Blocks:
                     )
                 topic_input = gr.Textbox(
                     label="What do you want to learn?",
-                    placeholder="e.g., English Grammar, Photosynthesis, Python Decorators...",
+                    placeholder="Ask any topic or question you want to learn...",
                     lines=2,
                 )
-                with gr.Row():
-                    q_eng = gr.Button("English", size="sm")
-                    q_py = gr.Button("Python", size="sm")
-                    q_ml = gr.Button("Machine Learning", size="sm")
                 with gr.Row():
                     difficulty = gr.Dropdown(
                         label="Difficulty",
@@ -424,10 +420,6 @@ def create_app() -> gr.Blocks:
                 )
 
         # ── Wire Events ──
-        q_eng.click(fn=lambda: "English Grammar & Tenses", outputs=topic_input)
-        q_py.click(fn=lambda: "Python Decorators", outputs=topic_input)
-        q_ml.click(fn=lambda: "Machine Learning Basics", outputs=topic_input)
-
         start_btn.click(
             fn=start_session,
             inputs=[student_name, user_role, topic_input, difficulty, detail_level, api_key_input],
